@@ -17,7 +17,7 @@ body{overflow-x:hidden;user-select:none;-webkit-user-select:none}
 .bd{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;padding:calc(var(--u)*2)}
 .col{flex:1 1 0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;min-width:0}
 .col.mid{flex:1.1 1 0;margin:0 calc(var(--u)*1.5)}
-.tname{width:100%;text-align:center;font-weight:800;font-size:calc(var(--u)*4.2);letter-spacing:.05em;padding:calc(var(--u)*.6) calc(var(--u)*1);border-radius:calc(var(--u)*1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:uppercase;color:#fff}
+.tname{width:100%;height:calc(var(--u)*10);display:flex;align-items:center;justify-content:center;text-align:center;font-weight:800;font-size:calc(var(--u)*4.2);line-height:1.08;letter-spacing:.03em;padding:calc(var(--u)*.5) calc(var(--u)*1);border-radius:calc(var(--u)*1);overflow:hidden;text-transform:uppercase;color:#fff;overflow-wrap:anywhere}
 .dg{font-variant-numeric:tabular-nums;font-weight:900;line-height:1;white-space:nowrap}
 .score{font-size:calc(var(--u)*15);color:#ffd21f;text-shadow:0 0 calc(var(--u)*2) rgba(255,210,31,.35)}
 .lbl{font-size:calc(var(--u)*1.7);color:#9aa;letter-spacing:.2em;text-transform:uppercase;font-weight:700}
@@ -76,7 +76,7 @@ button:active{filter:brightness(1.5)}
 .acc{background:#1565c0}.warn{background:#5c4300}.sh{background:#8a4b00}
 .mini{font-size:15px;min-height:46px}
 .tcard{background:#121417;border-radius:14px;padding:10px;border-top:6px solid #888}
-.tcard h3{text-align:center;font-size:18px;margin:2px 0;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tcard h3{text-align:center;font-size:17px;line-height:1.15;margin:2px 0;text-transform:uppercase}
 .tcard button.pt{min-height:70px;font-size:26px;background:#2f3540}
 .sec{font-size:12px;color:#8a9;letter-spacing:.12em;text-transform:uppercase;margin:12px 2px 0;font-weight:700}
 #tvStat{font-size:14px;color:#9aa;text-align:center;margin-top:6px}
@@ -87,6 +87,7 @@ dialog{margin:auto;background:#16181c;color:#fff;border:0;border-radius:16px;pad
 dialog::backdrop{background:rgba(0,0,0,.7)}
 dialog label{display:flex;justify-content:space-between;align-items:center;margin:8px 0;font-size:16px}
 dialog input{font:inherit;background:#262a30;color:#fff;border:0;border-radius:8px;padding:8px;width:150px}
+dialog input[name^=name]{width:62%}
 dialog input[type=checkbox]{width:28px;height:28px;accent-color:#1565c0}
 dialog input[type=color]{padding:2px;height:40px;width:64px}
 dialog h2{font-size:20px;margin-bottom:6px}
@@ -197,9 +198,9 @@ dialog h2{font-size:20px;margin-bottom:6px}
  <form method="dialog" id="frm">
   <h2>Impostazioni</h2>
   <label>Usa i 24 secondi <input name="shotEnabled" type="checkbox"></label>
-  <label>Squadra casa <input name="nameA" maxlength="14"></label>
+  <label>Squadra casa <input name="nameA" maxlength="32"></label>
   <label>Colore casa <input name="colA" type="color"></label>
-  <label>Squadra ospiti <input name="nameB" maxlength="14"></label>
+  <label>Squadra ospiti <input name="nameB" maxlength="32"></label>
   <label>Colore ospiti <input name="colB" type="color"></label>
   <label>Minuti per periodo <input name="periodMin" type="number" min="1" max="20"></label>
   <label>Numero periodi <input name="periods" type="number" min="1" max="8"></label>
@@ -285,7 +286,7 @@ function Mqtt(onMsg, onState){
 }
 
 /* ========== STATO ========== */
-var DEF = {nameA:'Casa',nameB:'Ospiti',colA:'#d32f2f',colB:'#1565c0',periodMin:10,periods:4,otMin:5,bonus:5,toFirst:2,toSecond:3,toOT:1,shotEnabled:true};
+var DEF = {nameA:'Casa',nameB:'Ospiti',colA:'#d32f2f',colB:'#1565c0',periodMin:10,periods:4,otMin:5,bonus:5,toFirst:3,toSecond:3,toOT:1,shotEnabled:true,cfgVer:2};
 function fresh(cfg){
   cfg = Object.assign({}, DEF, cfg || {});
   return {cfg:cfg, scoreA:0,scoreB:0,foulsA:0,foulsB:0,toA:0,toB:0,period:1, clock:cfg.periodMin*60000, running:false,
@@ -293,7 +294,7 @@ function fresh(cfg){
 }
 var KEY = 'tabellone-basket-v2';
 var S = fresh();
-try { var sv = JSON.parse(store.get(KEY)); if (sv && sv.cfg) { S = Object.assign(fresh(sv.cfg), sv); S.running = false; } } catch(e){}
+try { var sv = JSON.parse(store.get(KEY)); if (sv && sv.cfg) { if (!sv.cfg.cfgVer) { sv.cfg.toFirst = 3; sv.cfg.cfgVer = 2; } S = Object.assign(fresh(sv.cfg), sv); S.running = false; } } catch(e){}
 function save(){ store.set(KEY, JSON.stringify(S)); }
 function toMax(s, p){ return p <= 2 ? s.cfg.toFirst : (p <= s.cfg.periods ? s.cfg.toSecond : s.cfg.toOT); }
 
@@ -310,7 +311,7 @@ function setT(id, v){ if (cache[id] !== v) { cache[id] = v; $(id).textContent = 
 function setC(id, cls, on){ var k = id+'.'+cls; if (cache[k] !== on) { cache[k] = on; $(id).classList.toggle(cls, on); } }
 function render(s){
   var c = s.cfg;
-  setT('nA', c.nameA); setT('nB', c.nameB);
+  if (cache.nA !== c.nameA || cache.nB !== c.nameB) { setT('nA', c.nameA); setT('nB', c.nameB); fitNames(); }
   if (cache.colA !== c.colA) { cache.colA = c.colA; $('nA').style.background = c.colA; if ($('cardA')) $('cardA').style.borderTopColor = c.colA; }
   if (cache.colB !== c.colB) { cache.colB = c.colB; $('nB').style.background = c.colB; if ($('cardB')) $('cardB').style.borderTopColor = c.colB; }
   setT('sA', String(s.scoreA)); setT('sB', String(s.scoreB));
@@ -318,9 +319,10 @@ function render(s){
   setC('bA', 'on', s.foulsB >= c.bonus); setC('bB', 'on', s.foulsA >= c.bonus);
   var max = toMax(s, s.period);
   ['A','B'].forEach(function(t){
-    var el = $('t'+t), left = Math.max(0, max - s['to'+t]), key = 'to'+t;
-    if (cache[key] === max + '/' + left) return; cache[key] = max + '/' + left;
-    var h = ''; for (var i = 0; i < max; i++) h += '<i class="dot' + (i < left ? ' on' : '') + '"></i>'; el.innerHTML = h;
+    // pallini spenti = timeout disponibili; acceso verde = timeout chiamato
+    var el = $('t'+t), used = Math.min(max, s['to'+t]), key = 'to'+t;
+    if (cache[key] === max + '/' + used) return; cache[key] = max + '/' + used;
+    var h = ''; for (var i = 0; i < max; i++) h += '<i class="dot' + (i < used ? ' on' : '') + '"></i>'; el.innerHTML = h;
   });
   var ot = s.period - c.periods;
   setT('per', s.period <= c.periods ? String(s.period) : 'OT' + (ot > 1 ? ot : ''));
@@ -339,6 +341,17 @@ function render(s){
   }
 }
 
+/* ========== NOMI SQUADRE: rimpicciolisce il testo finché sta in (al massimo) 2 righe ========== */
+function fitNames(){
+  ['nA','nB'].forEach(function(id){
+    var el = $(id), u = parseFloat($('board').style.getPropertyValue('--u')) || 12, size = 4.2;
+    el.style.fontSize = (u*size) + 'px';
+    while (size > 1.6 && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)) {
+      size -= 0.2; el.style.fontSize = (u*size) + 'px';
+    }
+  });
+}
+
 /* ========== DIMENSIONE TABELLONE ========== */
 function fit(){
   var b = $('board'), w;
@@ -346,6 +359,7 @@ function fit(){
   else w = $('slot').clientWidth;
   b.style.width = w + 'px';
   b.style.setProperty('--u', (w/100) + 'px');
+  fitNames();
 }
 window.addEventListener('resize', fit);
 if (window.ResizeObserver && !IS_TV) new ResizeObserver(fit).observe($('slot'));
