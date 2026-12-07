@@ -16,14 +16,15 @@ body{overflow-x:hidden;user-select:none;-webkit-user-select:none}
 .wrap{--u:12px;width:100%;height:calc(var(--u)*56.25);background:#050505;position:relative;overflow:hidden;border-radius:6px}
 .bd{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;padding:calc(var(--u)*2)}
 .col{flex:1 1 0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;min-width:0}
-.col.mid{flex:1.1 1 0;margin:0 calc(var(--u)*1.5)}
-.tname{width:100%;height:calc(var(--u)*10);display:flex;align-items:center;justify-content:center;text-align:center;font-weight:800;font-size:calc(var(--u)*4.2);line-height:1.08;letter-spacing:.03em;padding:calc(var(--u)*.5) calc(var(--u)*1);border-radius:calc(var(--u)*1);overflow:hidden;text-transform:uppercase;color:#fff;overflow-wrap:anywhere}
+.col.mid{flex:1.8 1 0;margin:0 calc(var(--u)*1.2)}
+.tname{width:100%;height:calc(var(--u)*10);display:flex;align-items:center;justify-content:center;text-align:center;font-weight:800;font-size:calc(var(--u)*4.2);line-height:1.08;letter-spacing:.03em;padding:calc(var(--u)*.5) calc(var(--u)*1);border-radius:calc(var(--u)*1);overflow:hidden;text-transform:uppercase;color:#fff;overflow-wrap:normal;word-break:normal}
 .dg{font-variant-numeric:tabular-nums;font-weight:900;line-height:1;white-space:nowrap}
-.score{font-size:calc(var(--u)*15);color:#ffd21f;text-shadow:0 0 calc(var(--u)*2) rgba(255,210,31,.35)}
+.score,.clock{width:100%;text-align:center;overflow:hidden}
+.score{font-size:calc(var(--u)*16.9);color:#ffd21f;text-shadow:0 0 calc(var(--u)*2) rgba(255,210,31,.35)}
 .lbl{font-size:calc(var(--u)*1.7);color:#9aa;letter-spacing:.2em;text-transform:uppercase;font-weight:700}
 .stats{display:flex;width:100%;justify-content:space-around;align-items:flex-end}
 .stat{display:flex;flex-direction:column;align-items:center}
-.fouls{font-size:calc(var(--u)*6);color:#ff4d4d;margin:calc(var(--u)*.4) 0}
+.fouls{font-size:calc(var(--u)*6*var(--kf,1));color:#ff4d4d;margin:calc(var(--u)*.4) 0}
 .bonus{font-size:calc(var(--u)*1.8);font-weight:900;color:#000;background:#ff4d4d;padding:calc(var(--u)*.2) calc(var(--u)*1);border-radius:calc(var(--u)*.6);visibility:hidden}
 .bonus.on{visibility:visible}
 .dots{display:flex;height:calc(var(--u)*6);align-items:center;margin:calc(var(--u)*.4) 0}
@@ -31,7 +32,7 @@ body{overflow-x:hidden;user-select:none;-webkit-user-select:none}
 .dot.on{background:#3ddc84;border-color:#3ddc84;box-shadow:0 0 calc(var(--u)*1) #3ddc84}
 .period{display:flex;flex-direction:column;align-items:center}
 .pval{font-size:calc(var(--u)*5.5);color:#5fd3ff}
-.clock{font-size:calc(var(--u)*13.5);color:#fff;text-shadow:0 0 calc(var(--u)*2) rgba(255,255,255,.3)}
+.clock{font-size:calc(var(--u)*15.2);color:#fff;text-shadow:0 0 calc(var(--u)*2) rgba(255,255,255,.3)}
 .clock.low{color:#ff4d4d}
 .shotbox{display:flex;align-items:center}
 .shot{font-size:calc(var(--u)*10);color:#ff9a1f;min-width:calc(var(--u)*13);text-align:center;margin:0 calc(var(--u)*2)}
@@ -209,6 +210,9 @@ dialog h2{font-size:20px;margin-bottom:6px}
   <label>Timeout 1° tempo <input name="toFirst" type="number" min="0" max="9"></label>
   <label>Timeout 2° tempo <input name="toSecond" type="number" min="0" max="9"></label>
   <label>Timeout supplementare <input name="toOT" type="number" min="0" max="9"></label>
+  <label>Dimensione punteggio (%) <input name="szScore" type="number" min="40" max="160" step="5"></label>
+  <label>Dimensione tempo (%) <input name="szClock" type="number" min="40" max="160" step="5"></label>
+  <label>Dimensione falli (%) <input name="szFouls" type="number" min="40" max="200" step="5"></label>
   <div class="row"><button value="cancel">Annulla</button><button class="acc" value="ok">Salva</button></div>
   <p class="help">Tastiera (PC): Spazio start/stop · Q/W/E casa +1/+2/+3 · I/O/P ospiti · A/L falli · Z/M timeout · S 24″ · D 14″ · H sirena · Maiusc+tasto = −1.<br>“Schermo intero”: tocca punti/falli/timeout = +1, tieni premuto = −1; tocca il tempo = start/stop; per uscire tocca “✕ Comandi” in alto a sinistra o il tasto Indietro.</p>
  </form>
@@ -286,7 +290,7 @@ function Mqtt(onMsg, onState){
 }
 
 /* ========== STATO ========== */
-var DEF = {nameA:'Casa',nameB:'Ospiti',colA:'#d32f2f',colB:'#1565c0',periodMin:10,periods:4,otMin:5,bonus:5,toFirst:3,toSecond:3,toOT:1,shotEnabled:true,cfgVer:2};
+var DEF = {nameA:'Casa',nameB:'Ospiti',colA:'#d32f2f',colB:'#1565c0',periodMin:10,periods:4,otMin:5,bonus:5,toFirst:3,toSecond:3,toOT:1,shotEnabled:true,cfgVer:2,szScore:100,szClock:100,szFouls:100};
 function fresh(cfg){
   cfg = Object.assign({}, DEF, cfg || {});
   return {cfg:cfg, scoreA:0,scoreB:0,foulsA:0,foulsB:0,toA:0,toB:0,period:1, clock:cfg.periodMin*60000, running:false,
@@ -309,12 +313,24 @@ function fmtShot(ms){ ms = Math.max(0, ms); return (ms < 5000 && ms > 0) ? (Math
 var cache = {};
 function setT(id, v){ if (cache[id] !== v) { cache[id] = v; $(id).textContent = v; } }
 function setC(id, cls, on){ var k = id+'.'+cls; if (cache[k] !== on) { cache[k] = on; $(id).classList.toggle(cls, on); } }
+function applySizes(c){
+  var k = function(v, def, lo, hi){ v = +v || def; return Math.max(lo, Math.min(hi, v)) / 100; };
+  var key = [c.szScore, c.szClock, c.szFouls].join('/');
+  if (cache.sz === key) return; cache.sz = key;
+  BIG.sA = BASE.sA * k(c.szScore, 100, 40, 160); BIG.sB = BIG.sA;
+  BIG.clk = BASE.clk * k(c.szClock, 100, 40, 160);
+  $('board').style.setProperty('--kf', k(c.szFouls, 100, 40, 200));
+  document.querySelector('#board .col.mid').style.flex = (1.8 * k(c.szClock, 100, 40, 160)) + ' 1 0'; // più spazio al tempo se è più grande
+  fitBig('sA'); fitBig('sB'); fitBig('clk');
+}
 function render(s){
   var c = s.cfg;
+  applySizes(c);
   if (cache.nA !== c.nameA || cache.nB !== c.nameB) { setT('nA', c.nameA); setT('nB', c.nameB); fitNames(); }
   if (cache.colA !== c.colA) { cache.colA = c.colA; $('nA').style.background = c.colA; if ($('cardA')) $('cardA').style.borderTopColor = c.colA; }
   if (cache.colB !== c.colB) { cache.colB = c.colB; $('nB').style.background = c.colB; if ($('cardB')) $('cardB').style.borderTopColor = c.colB; }
   setT('sA', String(s.scoreA)); setT('sB', String(s.scoreB));
+  ['sA','sB'].forEach(function(id){ var L = $(id).textContent.length; if (cache[id+'L'] !== L) { cache[id+'L'] = L; fitBig(id); } });
   setT('fA', String(s.foulsA)); setT('fB', String(s.foulsB));
   setC('bA', 'on', s.foulsB >= c.bonus); setC('bB', 'on', s.foulsA >= c.bonus);
   var max = toMax(s, s.period);
@@ -327,6 +343,7 @@ function render(s){
   var ot = s.period - c.periods;
   setT('per', s.period <= c.periods ? String(s.period) : 'OT' + (ot > 1 ? ot : ''));
   setT('clk', fmtClock(s.clock)); setC('clk', 'low', s.clock < 60000);
+  var cL = $('clk').textContent.length; if (cache.clkL !== cL) { cache.clkL = cL; fitBig('clk'); }
   setT('shot', (c.shotEnabled && s.shotOn && !(s.shot > s.clock + 1)) ? fmtShot(s.shot) : '');
   setC('shot', 'off', !c.shotEnabled);
   if (!IS_TV) $('rowShot').style.display = c.shotEnabled ? '' : 'none';
@@ -342,6 +359,13 @@ function render(s){
 }
 
 /* ========== NOMI SQUADRE: rimpicciolisce il testo finché sta in (al massimo) 2 righe ========== */
+// numeri grandi: dimensione piena (+25%), ridotta solo se non entrano nella colonna (es. punteggi a 3 cifre)
+var BASE = {sA: 16.9, sB: 16.9, clk: 15.2}, BIG = {sA: 16.9, sB: 16.9, clk: 15.2};
+function fitBig(id){
+  var el = $(id), u = parseFloat($('board').style.getPropertyValue('--u')) || 12, size = BIG[id];
+  el.style.fontSize = (u*size) + 'px';
+  while (size > 6 && el.scrollWidth > el.clientWidth + 1) { size -= 0.3; el.style.fontSize = (u*size) + 'px'; }
+}
 function fitNames(){
   ['nA','nB'].forEach(function(id){
     var el = $(id), u = parseFloat($('board').style.getPropertyValue('--u')) || 12, size = 4.2;
@@ -359,7 +383,7 @@ function fit(){
   else w = $('slot').clientWidth;
   b.style.width = w + 'px';
   b.style.setProperty('--u', (w/100) + 'px');
-  fitNames();
+  fitNames(); fitBig('sA'); fitBig('sB'); fitBig('clk');
 }
 window.addEventListener('resize', fit);
 if (window.ResizeObserver && !IS_TV) new ResizeObserver(fit).observe($('slot'));
