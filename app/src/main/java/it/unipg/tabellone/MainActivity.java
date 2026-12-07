@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
+import android.content.SharedPreferences;
 import android.hardware.display.DisplayManager;
 import android.media.AudioFormat;
 import android.media.AudioManager;
@@ -39,12 +40,14 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
     private volatile TvPresentation presentation;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private AudioTrack hornTrack;
+    private SharedPreferences prefs;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
+        prefs = getSharedPreferences("tabellone", MODE_PRIVATE); // impostazioni e partita, conservate tra un avvio e l'altro
         console = new WebView(this);
         setupWebView(console);
         console.addJavascriptInterface(new Bridge(), "AndroidTV");
@@ -87,6 +90,7 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
         WebSettings s = w.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
         s.setAllowFileAccess(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         w.setWebViewClient(new WebViewClient());
@@ -130,6 +134,12 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
                     | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                     | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
         }
+    }
+
+    @Override
+    protected void onPause() {
+        js("window.__save && window.__save()"); // salva subito quando l'app va in secondo piano
+        super.onPause();
     }
 
     @Override
@@ -241,6 +251,16 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
                     playHorn();
                 }
             });
+        }
+
+        @JavascriptInterface
+        public void save(String key, String value) {
+            prefs.edit().putString(key, value).apply();
+        }
+
+        @JavascriptInterface
+        public String load(String key) {
+            return prefs.getString(key, null);
         }
 
         @JavascriptInterface
