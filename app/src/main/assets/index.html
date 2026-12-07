@@ -242,9 +242,17 @@ var PEER_OPTS = {};
 if (QS.get('peerhost')) { var ph = QS.get('peerhost').split(':'); PEER_OPTS = {host: ph[0], port: +(ph[1]||9000), path: '/', secure: false}; }
 var BROKERS = QS.get('mqtt') ? [QS.get('mqtt')] :
   ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
+// salvataggio: nell'app Android usa la memoria dell'app (sempre conservata); altrove il localStorage del browser
+var NATIVE = (window.AndroidTV && window.AndroidTV.load) ? window.AndroidTV : null;
 var store = {
-  get: function(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
-  set: function(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
+  get: function(k){
+    if (NATIVE) { try { var v = NATIVE.load(k); if (v !== null && v !== undefined && v !== '') return v; } catch(e){} }
+    try { return localStorage.getItem(k); } catch(e){ return null; }
+  },
+  set: function(k,v){
+    if (NATIVE) { try { NATIVE.save(k, String(v)); } catch(e){} }
+    try { localStorage.setItem(k,v); } catch(e){}
+  }
 };
 var newCode = function(){ return String(100000 + Math.floor(Math.random()*900000)); };
 
@@ -300,6 +308,7 @@ var KEY = 'tabellone-basket-v2';
 var S = fresh();
 try { var sv = JSON.parse(store.get(KEY)); if (sv && sv.cfg) { if (!sv.cfg.cfgVer) { sv.cfg.toFirst = 3; sv.cfg.cfgVer = 2; } S = Object.assign(fresh(sv.cfg), sv); S.running = false; } } catch(e){}
 function save(){ store.set(KEY, JSON.stringify(S)); }
+window.__save = function(){ if (!IS_TV) save(); };
 function toMax(s, p){ return p <= 2 ? s.cfg.toFirst : (p <= s.cfg.periods ? s.cfg.toSecond : s.cfg.toOT); }
 
 /* ========== RENDER ========== */
@@ -321,7 +330,7 @@ function applySizes(c){
   BIG.clk = BASE.clk * k(c.szClock, 100, 40, 160);
   $('board').style.setProperty('--kf', k(c.szFouls, 100, 40, 200));
   document.querySelector('#board .col.mid').style.flex = (1.8 * k(c.szClock, 100, 40, 160)) + ' 1 0'; // più spazio al tempo se è più grande
-  fitBig('sA'); fitBig('sB'); fitBig('clk');
+  fitScores(); fitBig('clk');
 }
 function render(s){
   var c = s.cfg;
@@ -330,7 +339,7 @@ function render(s){
   if (cache.colA !== c.colA) { cache.colA = c.colA; $('nA').style.background = c.colA; if ($('cardA')) $('cardA').style.borderTopColor = c.colA; }
   if (cache.colB !== c.colB) { cache.colB = c.colB; $('nB').style.background = c.colB; if ($('cardB')) $('cardB').style.borderTopColor = c.colB; }
   setT('sA', String(s.scoreA)); setT('sB', String(s.scoreB));
-  ['sA','sB'].forEach(function(id){ var L = $(id).textContent.length; if (cache[id+'L'] !== L) { cache[id+'L'] = L; fitBig(id); } });
+  var sL = $('sA').textContent.length + '/' + $('sB').textContent.length; if (cache.sL !== sL) { cache.sL = sL; fitScores(); }
   setT('fA', String(s.foulsA)); setT('fB', String(s.foulsB));
   setC('bA', 'on', s.foulsB >= c.bonus); setC('bB', 'on', s.foulsA >= c.bonus);
   var max = toMax(s, s.period);
@@ -366,6 +375,12 @@ function fitBig(id){
   el.style.fontSize = (u*size) + 'px';
   while (size > 6 && el.scrollWidth > el.clientWidth + 1) { size -= 0.3; el.style.fontSize = (u*size) + 'px'; }
 }
+// i due punteggi hanno sempre la stessa dimensione: se uno deve rimpicciolirsi (es. 100+), si adegua anche l'altro
+function fitScores(){
+  fitBig('sA'); fitBig('sB');
+  var a = parseFloat($('sA').style.fontSize), b = parseFloat($('sB').style.fontSize), m = Math.min(a, b) + 'px';
+  $('sA').style.fontSize = m; $('sB').style.fontSize = m;
+}
 function fitNames(){
   ['nA','nB'].forEach(function(id){
     var el = $(id), u = parseFloat($('board').style.getPropertyValue('--u')) || 12, size = 4.2;
@@ -383,7 +398,7 @@ function fit(){
   else w = $('slot').clientWidth;
   b.style.width = w + 'px';
   b.style.setProperty('--u', (w/100) + 'px');
-  fitNames(); fitBig('sA'); fitBig('sB'); fitBig('clk');
+  fitNames(); fitScores(); fitBig('clk');
 }
 window.addEventListener('resize', fit);
 if (window.ResizeObserver && !IS_TV) new ResizeObserver(fit).observe($('slot'));
