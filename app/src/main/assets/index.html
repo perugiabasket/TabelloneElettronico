@@ -365,18 +365,46 @@ window.addEventListener('resize', fit);
 if (window.ResizeObserver && !IS_TV) new ResizeObserver(fit).observe($('slot'));
 
 /* ========== SIRENA ========== */
-var ac = null;
-function audio(){ try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch(e){} }
+var ac = null, hornEl = null;
+// suono di riserva: file WAV generato al volo e riprodotto con <audio> (più robusto quando cambia l'uscita audio, es. mirroring)
+function makeHornEl(){
+  try {
+    var sr = 22050, n = Math.floor(sr*1.5), buf = new ArrayBuffer(44 + n*2), v = new DataView(buf), i, j;
+    var w = function(o, str){ for (var k = 0; k < str.length; k++) v.setUint8(o+k, str.charCodeAt(k)); };
+    w(0,'RIFF'); v.setUint32(4, 36+n*2, true); w(8,'WAVEfmt '); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+    v.setUint32(24,sr,true); v.setUint32(28,sr*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true); w(36,'data'); v.setUint32(40,n*2,true);
+    var fr = [220, 277.18, 329.63];
+    for (i = 0; i < n; i++) {
+      var t = i/sr, x = 0; for (j = 0; j < 3; j++) x += 2*((t*fr[j]) % 1) - 1;
+      var env = Math.min(1, t/0.03) * Math.min(1, (1.5-t)/0.15);
+      v.setInt16(44 + i*2, Math.max(-32767, Math.min(32767, x/3 * env * 0.6 * 32767)), true);
+    }
+    hornEl = new Audio(URL.createObjectURL(new Blob([buf], {type:'audio/wav'})));
+    hornEl.preload = 'auto';
+  } catch(e){ hornEl = null; }
+}
+makeHornEl();
+function audio(){
+  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume(); } catch(e){}
+  // "sblocca" anche il suono di riserva durante un tocco dell'utente
+  if (hornEl && !hornEl._unlocked) { hornEl._unlocked = true; try { hornEl.muted = true; var pr = hornEl.play(); if (pr) pr.then(function(){ hornEl.pause(); hornEl.currentTime = 0; hornEl.muted = false; }).catch(function(){ hornEl.muted = false; hornEl._unlocked = false; }); else { hornEl.pause(); hornEl.muted = false; } } catch(e){ hornEl.muted = false; } }
+}
+function flash(){ var k = $('clk'); k.classList.remove('flash'); void k.offsetWidth; k.classList.add('flash'); }
 function horn(){
   audio();
+  var ok = false;
   try {
-    var t = ac.currentTime, g = ac.createGain();
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t+0.03);
-    g.gain.setValueAtTime(0.35, t+1.3); g.gain.exponentialRampToValueAtTime(0.0001, t+1.5);
-    g.connect(ac.destination);
-    [220, 277, 330].forEach(function(f){ var o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(g); o.start(t); o.stop(t+1.55); });
+    if (ac && ac.state === 'running') {
+      var t = ac.currentTime, g = ac.createGain();
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t+0.03);
+      g.gain.setValueAtTime(0.35, t+1.3); g.gain.exponentialRampToValueAtTime(0.0001, t+1.5);
+      g.connect(ac.destination);
+      [220, 277, 330].forEach(function(f){ var o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(g); o.start(t); o.stop(t+1.55); });
+      ok = true;
+    }
   } catch(e){}
-  var k = $('clk'); k.classList.remove('flash'); void k.offsetWidth; k.classList.add('flash');
+  if (!ok && hornEl) { try { hornEl.muted = false; hornEl.currentTime = 0; var pr = hornEl.play(); if (pr) pr.catch(function(){}); } catch(e){} }
+  flash();
 }
 var wakeLock = null;
 function wake(){ try { if (navigator.wakeLock && !wakeLock) navigator.wakeLock.request('screen').then(function(l){ wakeLock = l; l.addEventListener('release', function(){ wakeLock = null; }); }).catch(function(){}); } catch(e){} }
@@ -405,7 +433,7 @@ if (IS_TV) {
     if (m.t === 's') {
       st = m.s; recvAt = Date.now();
       if (!gotState) { gotState = true; document.body.classList.remove('waiting'); }
-    } else if (m.t === 'h' && !LOCAL_TV) horn();
+    } else if (m.t === 'h') { if (LOCAL_TV) flash(); else horn(); }
   }
   if (LOCAL_TV) {
     // app Android: i messaggi arrivano direttamente dalla console tramite l'app, nessuna rete
@@ -445,7 +473,7 @@ if (IS_TV) {
     peer.on('error', function(e){ if (e.type === 'unavailable-id') setTimeout(function(){ peer.destroy(); startPeer(); }, 5000); });
     peer.on('disconnected', function(){ setTimeout(function(){ if (!peer.destroyed) peer.reconnect(); }, 2000); });
     peer.on('connection', function(c){
-      c.on('open', function(){ nP++; via.p2p = true; corner(); c.send({t:'hello'}); });
+      c.on('open', function(){ nP++; via.p2p = true; corner(); c.send({t:'hello'}); var hb = setInterval(function(){ if (!c.open) return clearInterval(hb); try { c.send({t:'alive'}); } catch(e){} }, 2000); });
       c.on('data', function(d){ onMsg(d); });
       c.on('close', function(){ nP = Math.max(0, nP-1); via.p2p = nP > 0; corner(); });
     });
@@ -456,6 +484,7 @@ if (IS_TV) {
   var mq = new Mqtt(function(topic, payload){ try { onMsg(JSON.parse(payload)); } catch(e){} },
                     function(ok){ via.relay = ok; corner(); });
   mq.sub(TOPIC + code + '/s'); mq.sub(TOPIC + code + '/h');
+  setInterval(function(){ mq.pub(TOPIC + code + '/a', '1', false); }, 2000); // "sono accesa" per il tablet
 
   var unlock = function(){ audio(); wake(); try { var d = document.documentElement; (d.requestFullscreen || d.webkitRequestFullscreen || function(){}).call(d); } catch(e){} };
   document.addEventListener('click', unlock);
@@ -470,23 +499,29 @@ if (IS_TV) {
 $('slot').appendChild($('board'));
 fit();
 var sid = Math.random().toString(36).slice(2), seq = 0;
-var tvCode = store.get('tab-ctl-code');
-var bc2 = null, peer = null, pconn = null, mq = null, retryT = null, relayOk = false;
+var tvCodes = []; try { tvCodes = JSON.parse(store.get('tab-ctl-codes')) || []; } catch(e){}
+if (!tvCodes.length && store.get('tab-ctl-code')) tvCodes = [store.get('tab-ctl-code')];
+var conns2 = {}, seen = {};
+var bc2 = null, peer = null, mq = null, retryT = null, relayOk = false;
 try { bc2 = new BroadcastChannel('tabellone'); bc2.onmessage = function(e){ if (e.data && e.data.t === 'hello') push(true); }; } catch(e){}
 
 function send(t, body){
   var m = {t:t, sid:sid, seq:++seq, ts:Date.now()};
   if (body) m.s = body;
   if (bc2) try { bc2.postMessage(m); } catch(e){}
-  if (pconn && pconn.open) try { pconn.send(m); } catch(e){}
-  if (mq && tvCode) mq.pub(TOPIC + tvCode + '/' + t, JSON.stringify(m), t === 's');
+  Object.keys(conns2).forEach(function(code){ var c = conns2[code]; if (c.open) try { c.send(m); } catch(e){} });
+  if (mq) { var j = JSON.stringify(m); tvCodes.forEach(function(code){ mq.pub(TOPIC + code + '/' + t, j, t === 's'); }); }
   if (APP) try { window.AndroidTV.send(JSON.stringify(m)); } catch(e){}
 }
 var lastNet = 0;
 function push(net){ render(S); if (net) { send('s', S); lastNet = performance.now(); } }
 function changed(){ push(true); save(); }
-function sound(){ send('h'); if (APP || !tvLinked()) horn(); try { navigator.vibrate && navigator.vibrate(400); } catch(e){} }
-function tvLinked(){ return (pconn && pconn.open) || relayOk; }
+function sound(){
+  send('h');
+  if (APP && window.AndroidTV.horn) { try { window.AndroidTV.horn(); flash(); } catch(e){ horn(); } } // app: suono nativo Android, il più affidabile col mirroring
+  else if (APP || !tvLinked()) horn();
+  try { navigator.vibrate && navigator.vibrate(400); } catch(e){} }
+function tvLinked(){ return tvCodes.some(function(c){ return tvState(c).ok; }); }
 function toast(txt){ var t = $('toast'); t.textContent = txt; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(function(){ t.classList.remove('on'); }, 3500); }
 
 /* ---- cronometro ---- */
@@ -552,47 +587,66 @@ function act(a){
 }
 $('panel').addEventListener('click', function(e){ var b = e.target.closest('[data-act]'); if (b) act(b.dataset.act); });
 
-/* ---- collegamento alla TV ---- */
-function tvStatus(){
-  var el = $('tvStat'), p = pconn && pconn.open;
-  if (appTv) { el.textContent = '📺 Schermo TV collegato (Miracast/HDMI): la TV mostra solo il tabellone'; el.className = 'ok'; return; }
-  if (!tvCode) { el.textContent = APP ? 'Nessuno schermo esterno: avvia “Trasmetti schermo” / Smart View dal tablet' : 'TV non collegata – premi “Collega TV”'; el.className = ''; return; }
-  el.className = (p || relayOk) ? 'ok' : '';
-  el.textContent = 'TV ' + tvCode + ': ' + (p ? 'collegamento diretto ✓' : 'diretto –') + ' · ' + (relayOk ? 'relay ✓' : 'relay –');
+/* ---- collegamento alle TV (una o più) ---- */
+function tvState(code){
+  var c = conns2[code], p = !!(c && c.open && Date.now() - (c._seen || 0) < 6000), r = Date.now() - (seen[code] || 0) < 6000;
+  return {p2p: p, relay: r, ok: p || r};
 }
+function tvStatus(){
+  var el = $('tvStat'), parts = [], allOk = tvCodes.length > 0;
+  if (appTv) parts.push('📺 Schermo collegato (Miracast/HDMI) ✓');
+  tvCodes.forEach(function(code, i){
+    var st = tvState(code); if (!st.ok) allOk = false;
+    parts.push('TV' + (i+1) + ' ' + code + ': ' + (st.ok ? '✓' : '✗ non raggiungibile') + (st.ok ? ' (' + (st.p2p ? 'diretto' : '') + (st.p2p && st.relay ? '+' : '') + (st.relay ? 'relay' : '') + ')' : ''));
+  });
+  if (!parts.length) parts.push(APP ? 'Nessuno schermo: avvia Smart View, oppure “Collega TV” per TV in rete' : 'TV non collegata – premi “Collega TV”');
+  if (!relayOk && tvCodes.length) parts.push('relay non connesso');
+  el.textContent = parts.join('  ·  ');
+  el.className = (allOk || (appTv && !tvCodes.length)) ? 'ok' : '';
+}
+setInterval(tvStatus, 2000);
 function pairTV(){
-  var c = prompt('Codice mostrato sulla TV (6 cifre)', tvCode || '');
+  var c = prompt('Codici delle TV (6 cifre ciascuno, separati da spazio).\nLascia vuoto per scollegare tutte le TV.', tvCodes.join(' '));
   if (c === null) return;
-  c = c.replace(/\D/g, '');
-  if (c.length !== 6) { toast('Il codice deve avere 6 cifre'); return; }
-  tvCode = c; store.set('tab-ctl-code', c);
-  if (pconn) { try { pconn.close(); } catch(e){} pconn = null; }
-  startNet(); dial(); push(true);
+  var list = (c.match(/\d{6}/g) || []).filter(function(x, i, a){ return a.indexOf(x) === i; });
+  if (c.replace(/[\s,;]/g, '') && !list.length) { toast('Ogni codice deve avere 6 cifre'); return; }
+  Object.keys(conns2).forEach(function(code){ if (list.indexOf(code) < 0) { try { conns2[code].close(); } catch(e){} delete conns2[code]; } });
+  tvCodes = list; store.set('tab-ctl-codes', JSON.stringify(list));
+  if (list.length) { startNet(); list.forEach(function(code){ mq.sub(TOPIC + code + '/a'); }); dial(); push(true); }
+  tvStatus();
 }
 function startNet(){
-  if (!mq) mq = new Mqtt(function(){}, function(ok){ relayOk = ok; tvStatus(); if (ok) push(true); });
+  if (!mq) {
+    mq = new Mqtt(function(topic){ var m = topic.match(/\/(\d{6})\/a$/); if (m) { var was = tvState(m[1]).ok; seen[m[1]] = Date.now(); if (!was) { tvStatus(); push(true); } } },
+                  function(ok){ relayOk = ok; tvStatus(); if (ok) push(true); });
+    tvCodes.forEach(function(code){ mq.sub(TOPIC + code + '/a'); });
+  }
   if (!peer && window.Peer) {
     try {
       peer = new Peer(PEER_OPTS);
       peer.on('open', dial);
       peer.on('disconnected', function(){ setTimeout(function(){ if (!peer.destroyed) peer.reconnect(); }, 2000); });
-      peer.on('error', function(){ clearTimeout(retryT); retryT = setTimeout(dial, 4000); tvStatus(); });
+      peer.on('error', function(){ clearTimeout(retryT); retryT = setTimeout(dial, 4000); });
     } catch(e){}
   }
 }
 function dial(){
   clearTimeout(retryT);
-  if (!tvCode || !peer || !peer.open) return;
-  if (pconn && (pconn.open || pconn._pending)) return;
-  var c = peer.connect(PFX + tvCode, {reliable: true, serialization: 'json'});
-  c._pending = true; pconn = c;
-  c.on('open', function(){ c._pending = false; tvStatus(); toast('📺 TV collegata'); push(true); });
-  c.on('data', function(d){ if (d && d.t === 'hello') push(true); });
-  c.on('close', function(){ if (pconn === c) { pconn = null; tvStatus(); retryT = setTimeout(dial, 3000); } });
-  setTimeout(function(){ if (pconn === c && !c.open) { c._pending = false; try { c.close(); } catch(e){} pconn = null; retryT = setTimeout(dial, 4000); } }, 10000);
+  if (!peer || !peer.open) return;
+  tvCodes.forEach(function(code){
+    var old = conns2[code];
+    if (old && (old.open || old._pending)) return;
+    var c = peer.connect(PFX + code, {reliable: true, serialization: 'json'});
+    c._pending = true; conns2[code] = c;
+    c.on('open', function(){ c._pending = false; c._seen = Date.now(); tvStatus(); push(true); });
+    c.on('data', function(d){ c._seen = Date.now(); if (d && d.t === 'hello') push(true); });
+    c.on('close', function(){ if (conns2[code] === c) { delete conns2[code]; tvStatus(); clearTimeout(retryT); retryT = setTimeout(dial, 3000); } });
+    setTimeout(function(){ if (conns2[code] === c && !c.open) { c._pending = false; try { c.close(); } catch(e){} delete conns2[code]; clearTimeout(retryT); retryT = setTimeout(dial, 4000); } }, 10000);
+  });
 }
-document.addEventListener('visibilitychange', function(){ if (!document.hidden && tvCode) dial(); });
-if (tvCode) startNet();
+setInterval(function(){ if (tvCodes.length) dial(); }, 15000);
+document.addEventListener('visibilitychange', function(){ if (!document.hidden && tvCodes.length) dial(); });
+if (tvCodes.length) startNet();
 var appTv = false;
 if (APP) {
   window.__tvReady = function(){ push(true); };
