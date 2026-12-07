@@ -5,6 +5,9 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.hardware.display.DisplayManager;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioTrack;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -35,6 +38,7 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
     private DisplayManager displayManager;
     private volatile TvPresentation presentation;
     private final Handler ui = new Handler(Looper.getMainLooper());
+    private AudioTrack hornTrack;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -50,6 +54,33 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
 
         displayManager = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
         displayManager.registerDisplayListener(this, ui);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC); // i tasti volume regolano la sirena
+    }
+
+    /** Sirena generata da Android (non dal browser): suona sempre, anche durante il mirroring. */
+    @SuppressWarnings("deprecation")
+    private void playHorn() {
+        try {
+            if (hornTrack == null) {
+                int sr = 44100, n = (int) (sr * 1.5);
+                short[] buf = new short[n];
+                double[] fr = {220.0, 277.18, 329.63};
+                for (int i = 0; i < n; i++) {
+                    double t = (double) i / sr, x = 0;
+                    for (double f : fr) x += 2 * ((t * f) % 1.0) - 1;
+                    double env = Math.min(1.0, t / 0.03) * Math.min(1.0, (1.5 - t) / 0.15);
+                    buf[i] = (short) (x / 3 * env * 0.7 * 32767);
+                }
+                hornTrack = new AudioTrack(AudioManager.STREAM_MUSIC, sr, AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT, n * 2, AudioTrack.MODE_STATIC);
+                hornTrack.write(buf, 0, n);
+            }
+            if (hornTrack.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) hornTrack.stop();
+            hornTrack.reloadStaticData();
+            hornTrack.play();
+        } catch (Exception e) {
+            hornTrack = null;
+        }
     }
 
     static void setupWebView(WebView w) {
@@ -105,6 +136,7 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
     protected void onDestroy() {
         displayManager.unregisterDisplayListener(this);
         dismissPresentation();
+        if (hornTrack != null) hornTrack.release();
         console.destroy();
         super.onDestroy();
     }
@@ -197,6 +229,16 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
                 public void run() {
                     TvPresentation p = presentation;
                     if (p != null) p.deliver(json);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void horn() {
+            ui.post(new Runnable() {
+                @Override
+                public void run() {
+                    playHorn();
                 }
             });
         }
